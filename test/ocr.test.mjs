@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editRatio, cleanOcrText, extractComposition, looksLikeText } from '../public/ocr.js';
+import { editRatio, cleanOcrText, extractComposition, extractNutrition, looksLikeText } from '../public/ocr.js';
 
 test('editRatio: одинаковые, пустые, разные, регистр и пробелы не считаются', () => {
   assert.equal(editRatio('Молоко, сахар', 'молоко,  сахар'), 0);
@@ -137,4 +137,43 @@ test('flatField не портит чистое изображение: текс�
   }
   assert.equal(flips, 0, 'пиксели не должны менять сторону порога');
   assert.ok(bgA / bgN - inkA / inkN >= bgB / bgN - inkB / inkN, 'контраст не должен уменьшиться');
+});
+
+// Реальный случай: снимок бутылки Coca-Cola на телефон, текст распознан с ошибками (уверенность 39%).
+const COLA = 'Напиток безалкогольный сильногазированный Coca-Cola Classic. Состав: вода, сахар, краситель сахарный колор IV (Е150d), ' +
+  'регулятор кислотности ортофосфорная кислота, натуральные ароматизаторы, кофеин. ' +
+  'Энергетичедул Не: и пищевая Ченно сть на 104 Мл.: 42 ккал/176 кДж; углеводы - 10,6 г, влом & миле сахара -- 10,6 г белки - 0,0 г, жиры = 0,0г ноутрий = 00г';
+
+test('extractNutrition: таблица пищевой ценности с мусором (реальный случай Cola)', () => {
+  assert.deepEqual(extractNutrition(COLA), { kcal: 42, protein: 0, fat: 0, carbs: 10.6, sugars: 10.6, count: 5 });
+});
+
+test('extractComposition: таблица пищевой ценности не попадает в состав (ложный «сахар №5» из «в том числе сахара»)', () => {
+  assert.equal(extractComposition(COLA), 'вода, сахар, краситель сахарный колор IV (Е150d), регулятор кислотности ортофосфорная кислота, натуральные ароматизаторы, кофеин.');
+});
+
+test('extractComposition: нет слова «Состав», но таблица стоит после текста — отрезаем её', () => {
+  assert.equal(extractComposition('вода, сахар, соль, консервант Е202. Энергетическая ценность на 100 г: 42 ккал'), 'вода, сахар, соль, консервант Е202.');
+});
+
+test('extractComposition: «растительные жиры» и «белки» внутри состава не принимаются за таблицу', () => {
+  assert.equal(extractComposition('Состав: молоко, растительные жиры, молочные белки, соль.'), 'молоко, растительные жиры, молочные белки, соль.');
+});
+
+test('extractNutrition: аккуратная таблица, запятая и точка, кДж без ккал', () => {
+  assert.deepEqual(extractNutrition('Пищевая ценность на 100 г: белки 3,5 г, жиры 2.5 г, углеводы 14,6 г, в том числе сахара 12 г. Энергетическая ценность 95 ккал'),
+    { kcal: 95, protein: 3.5, fat: 2.5, carbs: 14.6, sugars: 12, count: 5 });
+  assert.equal(extractNutrition('Энергетическая ценность: 1674 кДж, белки 7 г').kcal, 400);
+});
+
+test('extractNutrition: значения, не проходящие проверку, отбрасываются', () => {
+  const r = extractNutrition('Пищевая ценность: белки 60 г, жиры 30 г, углеводы 30 г, 90 ккал');
+  assert.deepEqual([r.protein, r.fat, r.carbs, r.kcal], [null, null, null, 90]); // сумма БЖУ > 100 — не верим
+  assert.equal(extractNutrition('Углеводы 10 г, из них сахара 20 г').sugars, null); // сахара больше углеводов
+  assert.equal(extractNutrition('Энергетическая ценность 5000 ккал').kcal, null);
+});
+
+test('extractNutrition: без таблицы ничего не придумывает; «жиры» в составе не считаются', () => {
+  assert.equal(extractNutrition('Состав: молоко, растительные жиры, сахар 5%.').count, 0);
+  assert.equal(extractNutrition('').count, 0);
 });
