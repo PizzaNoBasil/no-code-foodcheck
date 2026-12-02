@@ -47,12 +47,14 @@ export function cleanOcrText(raw) {
 }
 
 const START_RE = /(?:^|[^\p{L}])(?:состав(?:\s+продукта)?|ингредиенты|ingredients)\s*[:\-–—]?\s*/iu;
-const STOP_RE = /(?:пищевая\s+ценность|энергетическая\s+ценность|средняя\s+пищевая|срок\s+годности|годен\s+до|условия\s+хранения|хранить\s+(?:при|в)|изготовитель|произведено|производитель|масса\s+нетто|нетто\b|штрих-?код|информация\s+о\s+товаре|на\s+100\s*г)/iu;
+// Где заканчивается состав и начинается «хвост» этикетки. Маркеры нестрогие: распознавание часто портит заголовок
+// таблицы («Энергетичедул Не: и пищевая Ченно сть на 100 мл»), поэтому ловим и обрывки слов, и сами строки с цифрами.
+const STOP_RE = /(?:пищевая\s+ценность|энергетич\S*|ценност\S*|ченно|средняя\s+пищевая|ккал|кдж|срок\s+годности|годен\s+до|условия\s+хранения|хранить\s+(?:при|в)|изготовитель|произведено|производитель|масса\s+нетто|нетто\b|штрих-?код|информация\s+о\s+товаре|на\s+100\s*(?:г|мл)|(?:белки?|жиры?|углеводы?)\s*[-–—=:]?\s*\d)/iu;
 // Предупреждения об аллергенах нередко стоят после срока годности — их нельзя терять вместе с остальным «хвостом» этикетки.
 const ALLERGEN_RE = /(?:может\s+содержать|могут\s+содержаться|аллергены?\b|содержит(?!\s*\d))[^.!?]*[.!?]?/giu;
 const NUTRITION_RE = /\d+(?:[.,]\d+)?\s*(?:г|мг|ккал|кдж|%)/iu;
 
-/** Из всего распознанного текста этикетки берёт блок состава (после «Состав:» до «Пищевая ценность / Срок годности…») и добавляет фразы об аллергенах из любого места. */
+/** Из всего распознанного текста этикетки берёт блок состава (после «Состав:» до таблицы пищевой ценности / срока годности) и добавляет фразы об аллергенах из любого места. */
 export function extractComposition(text) {
   const t = cleanOcrText(text);
   const m = START_RE.exec(t);
@@ -62,6 +64,10 @@ export function extractComposition(text) {
     const stop = STOP_RE.exec(after);
     const cut = (stop ? after.slice(0, stop.index) : after).trim().replace(/[\s,;:]+$/u, '');
     if (cut.length >= 8) block = cut;
+  } else {
+    // Слова «Состав» нет (или оно распознано плохо): если таблица пищевой ценности идёт после текста — отрезаем её.
+    const stop = STOP_RE.exec(t);
+    if (stop && stop.index >= 15) block = t.slice(0, stop.index).trim().replace(/[\s,;:]+$/u, '');
   }
   if (block === t) return t;
   const extras = [];
@@ -72,6 +78,39 @@ export function extractComposition(text) {
     extras.push(s);
   }
   return [block, ...extras].join(' ');
+}
+
+const toNum = (s) => Number(String(s).replace(',', '.'));
+const VALUE = '(\\d{1,4}(?:[.,]\\d{1,2})?)';
+const NUTRITION_START_RE = /энергетич|ценност|ченно|ккал|кдж|на\s+100\s*(?:г|мл)|(?:белки?|жиры?|углеводы?)\s*[-–—=:]?\s*\d/iu;
+
+/**
+ * Достаёт КБЖУ (на 100 г / 100 мл) из распознанного текста этикетки. Работает по таблице пищевой ценности,
+ * терпимо к мусору вокруг: «углеводы - 10,6 г», «жиры = 0,0г», «сахара -- 10,6 г», «42 ккал/176 кДж».
+ * Значения, которые не проходят проверку здравого смысла (как в форме ввода), отбрасываются.
+ * @returns {{kcal:number|null, protein:number|null, fat:number|null, carbs:number|null, sugars:number|null, count:number}}
+ */
+export function extractNutrition(text) {
+  const t = cleanOcrText(text).toLowerCase().replace(/ё/g, 'е');
+  const start = t.search(NUTRITION_START_RE);
+  const seg = start >= 0 ? t.slice(start) : '';
+  const find = (re) => { const m = re.exec(seg); return m ? toNum(m[1]) : null; };
+  const gap = '[^\\d\\n]{0,8}';
+  let kcal = find(new RegExp(VALUE + '\\s*ккал', 'u'));
+  if (kcal === null) { const kj = find(new RegExp(VALUE + '\\s*кдж', 'u')); if (kj !== null) kcal = Math.round(kj / 4.184); }
+  const n = {
+    kcal,
+    protein: find(new RegExp('бел(?:ки|ок|ка)' + gap + VALUE, 'u')),
+    fat: find(new RegExp('жир(?:ы|ов|а)?' + gap + VALUE, 'u')),
+    carbs: find(new RegExp('углевод\\S{0,3}' + gap + VALUE, 'u')),
+    sugars: find(new RegExp('сахар\\S{0,3}' + gap + VALUE, 'u')),
+  };
+  // проверка здравого смысла — те же границы, что в форме и в БД
+  if (n.kcal !== null && (n.kcal < 0 || n.kcal > 1000)) n.kcal = null;
+  for (const k of ['protein', 'fat', 'carbs', 'sugars']) if (n[k] !== null && (n[k] < 0 || n[k] > 100)) n[k] = null;
+  if ((n.protein ?? 0) + (n.fat ?? 0) + (n.carbs ?? 0) > 100.5) { n.protein = n.fat = n.carbs = null; }
+  if (n.sugars !== null && n.carbs !== null && n.sugars > n.carbs) n.sugars = null;
+  return { ...n, count: Object.values(n).filter((v) => v !== null).length };
 }
 
 /** true, если в тексте достаточно букв, чтобы считать распознавание осмысленным. */
@@ -173,11 +212,11 @@ function loadLib() {
 }
 
 /** Уменьшает большие фото и увеличивает мелкие: Tesseract лучше всего читает текст высотой 25–40 px. */
-async function prepare(file) {
+async function prepare(file, cap = 2200) {
   let bmp;
   try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw new OcrError('Не удалось открыть изображение. Попробуйте другое фото.'); }
   const longest = Math.max(bmp.width, bmp.height);
-  const target = longest > 2200 ? 2200 : longest < 1400 ? Math.min(1800, longest * 2) : longest;
+  const target = longest > cap ? cap : longest < 1400 ? Math.min(1800, longest * 2) : longest;
   const k = target / longest;
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bmp.width * k));
@@ -196,6 +235,7 @@ async function prepare(file) {
     for (let i = 0; i < n; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = flat[i]; px[i * 4 + 3] = 255; }
     ctx.putImageData(img, 0, 0);
   } catch { /* без выравнивания */ }
+  canvas.orig = longest; // размер исходного снимка: нужен, чтобы решить, есть ли смысл читать в более высоком разрешении
   return canvas;
 }
 
@@ -274,8 +314,8 @@ export async function recognize(file, onProgress = () => {}) {
     const { angle, gain } = skewOf(canvas);
     const fix = gain >= 1.15 && Math.abs(angle) >= 1.5 ? -angle : 0;
     let best = null;
-    const attempt = async (deg, label) => {
-      const { data } = await job.worker.recognize(await toBlob(canvas, deg));
+    const attempt = async (cv, deg) => {
+      const { data } = await job.worker.recognize(await toBlob(cv, deg));
       check();
       const text = extractComposition(data.text);
       const ok = looksLikeText(text);
@@ -286,11 +326,20 @@ export async function recognize(file, onProgress = () => {}) {
     const flip = (d) => (d > 0 ? d - 180 : d + 180); // тот же поворот «вверх ногами»
     const queue = fix ? [fix, flip(fix), 0] : [0, 180]; // ±90° неотличимы по строкам, поэтому пробуем оба направления
     for (let i = 0; i < queue.length; i++) {
-      phase = { from: 30 + i * 22, span: 22, label: i ? 'Пробуем другой поворот…' : (queue[0] ? 'Выравниваем и распознаём…' : undefined) };
-      if (await attempt(queue[i])) break;
+      phase = { from: 30 + i * 18, span: 18, label: i ? 'Пробуем другой поворот…' : (queue[0] ? 'Выравниваем и распознаём…' : undefined) };
+      if (await attempt(canvas, queue[i])) break;
+    }
+    // Мелкий текст на большом снимке (этикетка занимает малую часть кадра): при неуверенном результате
+    // читаем ещё раз в более высоком разрешении, не теряя уже найденный поворот.
+    if (best.score < 60 && canvas.orig > 2400) {
+      phase = { from: 70, span: 28, label: 'Читаем мелкий текст в высоком разрешении…' };
+      onProgress({ stage: phase.label, percent: 70 });
+      const big = await prepare(file, Math.min(canvas.orig, 3600));
+      check();
+      await attempt(big, best.angle);
     }
     await job.worker.terminate();
-    return { text: best.text, fullText: cleanOcrText(best.data.text), ms: performance.now() - t0, confidence: best.data.confidence, rotated: best.angle };
+    return { text: best.text, fullText: cleanOcrText(best.data.text), nutrition: extractNutrition(best.data.text), ms: performance.now() - t0, confidence: best.data.confidence, rotated: best.angle };
   } catch (e) {
     try { await job.worker?.terminate(); } catch { /* уже остановлен */ }
     if (e instanceof OcrError) throw e;

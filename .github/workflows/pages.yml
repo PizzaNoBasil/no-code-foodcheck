@@ -1,9 +1,9 @@
-name: Tests and GitHub Pages
+name: Deploy to GitHub Pages
 
+# Публикация сайта только при пуше в main (или вручную из main). Pull request сюда не попадает.
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -22,7 +22,6 @@ jobs:
       - run: npm test
 
   deploy:
-    # Публикуем сайт только из main и только после успешных тестов.
     if: github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest

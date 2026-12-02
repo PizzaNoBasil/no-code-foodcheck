@@ -77,6 +77,7 @@
           <div class="field"><label for="name">Название продукта</label><input id="name" type="text" placeholder="Например, йогурт клубничный" maxlength="100"></div>
           <div class="field"><label for="composition">Состав с этикетки</label><textarea id="composition" maxlength="4000" placeholder="Молоко, клубника, сахар, закваска…"></textarea><small id="ocrHint" class="muted" hidden>Текст распознан с фото — сверьте его с этикеткой и исправьте ошибки до проверки.</small></div>
           <details id="nutritionDetails"><summary>Добавить КБЖУ и размер порции (необязательно)</summary>
+            <p id="nutriHint" class="notice" role="status" hidden></p>
             <div class="nutrition">
               <div class="field"><label for="kcal">ккал / 100 г</label><input id="kcal" type="number" min="0" max="1000" step="any" placeholder="—"></div>
               <div class="field"><label for="protein">Белки, г</label><input id="protein" type="number" min="0" max="100" step="any" placeholder="—"></div>

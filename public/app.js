@@ -261,6 +261,7 @@ function clearPhoto() {
   $('ocrStatus').hidden = true;
   $('ocrRetry').hidden = true;
   $('ocrHint').hidden = true;
+  $('nutriHint').hidden = true;
 }
 
 function ocrUi({ stage, percent }) {
@@ -283,6 +284,22 @@ function ocrFail(msg) {
   $('ocrRetry').hidden = !photoFile;
 }
 
+const NUTRI_SHORT = { kcal: 'ккал', protein: 'белки', fat: 'жиры', carbs: 'углеводы', sugars: 'сахара' };
+
+// КБЖУ, найденные в таблице пищевой ценности на фото, подставляем в пустые поля (введённое пользователем не трогаем).
+function fillNutrition(n) {
+  if (!n || !n.count) return 0;
+  const filled = [];
+  for (const k of NUM) {
+    if (n[k] !== null && n[k] !== undefined && $(k).value === '') { $(k).value = String(n[k]); filled.push(NUTRI_SHORT[k] + ' ' + String(n[k]).replace('.', ',')); }
+  }
+  if (!filled.length) return 0;
+  $('nutritionDetails').open = true;
+  $('nutriHint').textContent = 'КБЖУ распознаны с фото (на 100 г или 100 мл): ' + filled.join(', ') + '. Сверьте с этикеткой и исправьте при необходимости; размер порции по умолчанию 100 г.';
+  $('nutriHint').hidden = false;
+  return filled.length;
+}
+
 async function runOcr(file) {
   const id = ++ocrSeq;
   $('ocrRetry').hidden = true;
@@ -295,6 +312,7 @@ async function runOcr(file) {
     if (!looksLikeText(r.text) || r.confidence < 35) { // совсем неуверенный результат — это почти наверняка мусор, не подставляем его в поле
       return ocrFail('Не удалось уверенно распознать текст. Сфотографируйте этикетку ровнее, ближе и без бликов — или введите состав вручную.');
     }
+    const nFilled = fillNutrition(r.nutrition);
     const box = $('composition');
     const typed = box.value.trim();
     if (typed) {
@@ -311,7 +329,7 @@ async function runOcr(file) {
     $('ocrHint').classList.toggle('low', low);
     $('ocrHint').hidden = false;
     $('ocrStatus').hidden = true;
-    toast(r.text.length > 4000 ? 'Текст длиннее 4000 символов и был обрезан. Проверьте его.' : 'Текст распознан. Проверьте его перед проверкой.');
+    toast(r.text.length > 4000 ? 'Текст длиннее 4000 символов и был обрезан. Проверьте его.' : nFilled ? 'Текст и КБЖУ распознаны. Проверьте их перед проверкой.' : 'Текст распознан. Проверьте его перед проверкой.');
   } catch (e) {
     if (id !== ocrSeq || e.message === 'cancelled') return;
     ocrFail(errText(e) + ' Введите состав вручную.');
