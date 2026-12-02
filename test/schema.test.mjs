@@ -113,6 +113,9 @@ test('ограничения БД отклоняют неверные данны
     ['вердикт', { verdict: 'maybe' }],
     ['findings не массив', { findings: { a: 1 } }],
     ['findings без items', { findings: [{ key: 'a', label: 'b' }] }],
+    ['источник не из списка', { source: 'camera' }],
+    ['ocr-поля у ручного ввода', { source: 'text', ocr_ms: 500 }],
+    ['доля исправлений > 1', { source: 'photo', ocr_edit_ratio: 1.5 }],
     ['trace не boolean', { findings: [{ key: 'a', label: 'b', items: [{ text: 't', position: 1, trace: 'yes' }] }] }],
   ];
   for (const [label, over] of bad) await assert.rejects(insertCheck(db, alice, over), undefined, label);
@@ -187,4 +190,28 @@ test('admin_metrics: разделение учебных и фактически
   const actual = (await q(admin, "select public.admin_metrics('actual') m")).rows[0].m;
   const all = (await q(admin, "select public.admin_metrics('all') m")).rows[0].m;
   assert.equal(test.attempts + actual.attempts, all.attempts);
+});
+
+test('распознавание фото: поля сохраняются, попадают в событие и в метрики', async () => {
+  const before = (await q(admin, "select public.admin_metrics('all') m")).rows[0].m;
+  const a = await insertCheck(db, alice, { source: 'photo', ocr_ms: 4200, ocr_edit_ratio: 0, saved: true });
+  const b = await insertCheck(db, alice, { source: 'photo', ocr_ms: 6200, ocr_edit_ratio: 0.2, saved: true });
+  await insertCheck(db, alice, { source: 'text', saved: true });
+  const ev = await q(alice, "select meta from public.events where check_id=$1 and type='analysis_completed'", [b]);
+  assert.deepEqual(ev.rows[0].meta, { verdict: 'avoid', source: 'photo', ocr_ms: 6200, ocr_edit_ratio: 0.2 });
+  const after = (await q(admin, "select public.admin_metrics('all') m")).rows[0].m;
+  assert.equal(after.photo_results - before.photo_results, 2);
+  assert.equal(after.photo_edited - before.photo_edited, 1);
+  assert.ok(after.avg_ocr_ms > 0 && after.avg_ocr_edit_ratio >= 0);
+  assert.equal(a === b, false);
+});
+
+test('метрики распознавания считаются по исходным записям', async () => {
+  const m = (await q(admin, "select public.admin_metrics('all') m")).rows[0].m;
+  const src = (await db.query(`select count(*)::int n, count(*) filter (where ocr_edit_ratio > 0)::int edited,
+      avg(ocr_ms) ms, avg(ocr_edit_ratio) ratio from public.checks where source = 'photo'`)).rows[0];
+  assert.equal(m.photo_results, src.n);
+  assert.equal(m.photo_edited, src.edited);
+  assert.ok(Math.abs(m.avg_ocr_ms - Number(src.ms)) < 1e-6);
+  assert.ok(Math.abs(m.avg_ocr_edit_ratio - Number(src.ratio)) < 1e-6);
 });

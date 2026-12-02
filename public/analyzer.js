@@ -92,10 +92,27 @@ const ENDINGS = ['ого', 'его', 'ому', 'ему', 'ыми', 'ими', 'а
 const WB_BEFORE = '(?<![\\p{L}\\p{N}])';
 const WB_AFTER = '(?![\\p{L}\\p{N}])';
 
+// Латинские буквы, неотличимые от кириллических: их часто подмешивает распознавание («Moлoкo», «caxap»).
+const LAT2CYR = { a: 'а', c: 'с', e: 'е', o: 'о', p: 'р', x: 'х', y: 'у', k: 'к', m: 'м', t: 'т', b: 'в', h: 'н' };
+
+function fixHomoglyphs(t) {
+  return t.replace(/\p{L}+/gu, (w) => {
+    const cyr = /[а-я]/.test(w), lat = /[a-z]/.test(w);
+    if (!lat) return w;
+    // смешанное слово — переводим латиницу в кириллицу; слово целиком из «двойников» длиной от 4 — тоже
+    if (cyr || (w.length >= 4 && [...w].every((ch) => ch in LAT2CYR))) return w.replace(/[a-z]/g, (ch) => LAT2CYR[ch] ?? ch);
+    return w;
+  });
+}
+
 export function normalize(s) {
-  let t = String(s).toLowerCase().replace(/ё/g, 'е').replace(/[   ]/g, ' ');
-  // Е-202, E 202, е202 → e202 (только отдельная буква перед 3–4 цифрами)
-  t = t.replace(/(^|[^\p{L}\p{N}])[eе]\s*[-–]?\s*(\d{3,4}[a-z]?)(?![\p{L}\p{N}])/gu, '$1e$2');
+  let t = String(s).toLowerCase().replace(/ё/g, 'е').replace(/[\u00a0\u2009\u202f]/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-');
+  // Е-202, E 202, е202, Е2О2 (буква О вместо нуля), Е202а → e202 / e202a (только отдельная буква перед 3–4 цифрами)
+  t = t.replace(/(^|[^\p{L}\p{N}])[eе]\s*-?\s*([0-9oо]{3,4})([a-zа-я]?)(?![\p{L}\p{N}])/gu, (m, pre, code, suffix) => {
+    if ((code.match(/\d/g) || []).length < 2) return m; // «еооо» — это не код
+    return pre + 'e' + code.replace(/[oо]/g, '0') + (suffix ? (suffix === 'а' ? 'a' : suffix) : '');
+  });
+  t = fixHomoglyphs(t);
   return t.replace(/[ \t\r\n]+/g, ' ');
 }
 
@@ -154,7 +171,10 @@ function ingredientRanges(text) {
     const c = text[i];
     if (c === '(' || c === '[') depth++;
     else if (c === ')' || c === ']') depth = Math.max(0, depth - 1);
-    else if ((c === ',' || c === ';') && depth === 0) { ranges.push([start, i]); start = i + 1; }
+    else if ((c === ',' || c === ';') && depth === 0) {
+      if (c === ',' && /\d/.test(text[i - 1] || '') && /\d/.test(text[i + 1] || '')) continue; // десятичная запятая: «12,5%»
+      ranges.push([start, i]); start = i + 1;
+    }
   }
   ranges.push([start, text.length]);
   return ranges;

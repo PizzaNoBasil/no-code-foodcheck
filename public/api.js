@@ -57,7 +57,7 @@ export const settings = {
   save: (s) => guard(sb.from('user_settings').upsert({ selected: s.selected, custom_terms: s.custom_terms, updated_at: new Date().toISOString() }, { onConflict: 'user_id' })),
 };
 
-const CHECK_FIELDS = ['name', 'composition', 'selected', 'custom_terms', 'nutrition', 'portion', 'is_test', 'findings', 'verdict', 'duration_ms'];
+const CHECK_FIELDS = ['name', 'composition', 'selected', 'custom_terms', 'nutrition', 'portion', 'is_test', 'findings', 'verdict', 'duration_ms', 'source', 'ocr_ms', 'ocr_edit_ratio'];
 const pick = (row) => Object.fromEntries(CHECK_FIELDS.filter((k) => k in row).map((k) => [k, row[k]]));
 
 export const checks = {

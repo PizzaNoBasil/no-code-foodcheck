@@ -89,12 +89,25 @@ create table if not exists public.checks (
   findings     jsonb not null check (public.valid_findings(findings) and octet_length(findings::text) < 50000),
   verdict      text not null check (verdict in ('ok', 'caution', 'avoid')),
   duration_ms  numeric not null default 0 check (duration_ms >= 0 and duration_ms < 600000),
+  source         text not null default 'text' check (source in ('text', 'photo')),  -- откуда состав: введён вручную или распознан с фото
+  ocr_ms         numeric check (ocr_ms >= 0 and ocr_ms < 600000),                     -- время распознавания фото
+  ocr_edit_ratio numeric check (ocr_edit_ratio >= 0 and ocr_edit_ratio <= 1),         -- доля символов, исправленных пользователем после распознавания
   saved        boolean not null default false,      -- false = черновик результата, true = сохранено в истории
   created_at   timestamptz not null default now(),
   saved_at     timestamptz,
   updated_at   timestamptz not null default now(),
   check (selected <> '{}' or custom_terms <> '{}')
 );
+-- Для проектов, созданных до добавления распознавания фото (безопасно запускать повторно).
+alter table public.checks add column if not exists source text not null default 'text' check (source in ('text', 'photo'));
+alter table public.checks add column if not exists ocr_ms numeric check (ocr_ms >= 0 and ocr_ms < 600000);
+alter table public.checks add column if not exists ocr_edit_ratio numeric check (ocr_edit_ratio >= 0 and ocr_edit_ratio <= 1);
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'checks_ocr_only_photo') then
+    alter table public.checks add constraint checks_ocr_only_photo
+      check (source = 'photo' or (ocr_ms is null and ocr_edit_ratio is null));
+  end if;
+end $$;
 create index if not exists checks_user_saved_idx on public.checks (user_id, saved, saved_at desc);
 
 create table if not exists public.events (
@@ -169,7 +182,8 @@ begin
   if tg_op = 'INSERT' then
     insert into events (check_id, user_id, type, is_test, duration_ms, meta) values
       (new.id, new.user_id, 'analysis_started', new.is_test, null, '{}'),
-      (new.id, new.user_id, 'analysis_completed', new.is_test, new.duration_ms, jsonb_build_object('verdict', new.verdict));
+      (new.id, new.user_id, 'analysis_completed', new.is_test, new.duration_ms,
+       jsonb_build_object('verdict', new.verdict, 'source', new.source, 'ocr_ms', new.ocr_ms, 'ocr_edit_ratio', new.ocr_edit_ratio));
     if new.saved then
       insert into events (check_id, user_id, type, is_test) values (new.id, new.user_id, 'result_saved', new.is_test);
     end if;
@@ -278,6 +292,7 @@ declare
   v_attempts int; v_results int; v_flagged int; v_avg numeric; v_users int;
   v_saves int; v_deletes int; v_expected int; v_records int; v_updates int;
   v_helpful int; v_votes int; v_reports int; v_ret int; v_base int;
+  v_photo int; v_photo_edited int; v_ocr_ms numeric; v_ocr_ratio numeric;
   v_terms jsonb; v_restr jsonb;
 begin
   if not public.is_admin() then
@@ -292,6 +307,10 @@ begin
   select count(distinct check_id), count(distinct check_id) filter (where meta ->> 'verdict' <> 'ok'), avg(duration_ms)
     into v_results, v_flagged, v_avg
     from events where type = 'analysis_completed' and public._flt(is_test, p_data);
+  select count(distinct check_id), count(distinct check_id) filter (where (meta ->> 'ocr_edit_ratio')::numeric > 0),
+         avg((meta ->> 'ocr_ms')::numeric), avg((meta ->> 'ocr_edit_ratio')::numeric)
+    into v_photo, v_photo_edited, v_ocr_ms, v_ocr_ratio
+    from events where type = 'analysis_completed' and meta ->> 'source' = 'photo' and public._flt(is_test, p_data);
   select count(distinct check_id) into v_saves from events where type = 'result_saved' and public._flt(is_test, p_data);
   select count(distinct check_id) into v_deletes from events where type = 'check_deleted' and public._flt(is_test, p_data);
   select count(*) into v_updates from events where type = 'check_updated' and public._flt(is_test, p_data);
@@ -323,6 +342,7 @@ begin
 
   return jsonb_build_object(
     'attempts', v_attempts, 'results', v_results, 'avg_duration_ms', v_avg, 'active_users', v_users,
+    'photo_results', v_photo, 'photo_edited', v_photo_edited, 'avg_ocr_ms', v_ocr_ms, 'avg_ocr_edit_ratio', v_ocr_ratio,
     'flagged', v_flagged, 'saves', v_saves, 'deletes', v_deletes, 'updates', v_updates,
     'helpful', v_helpful, 'votes', v_votes, 'reports', v_reports,
     'returned_users', v_ret, 'saving_users', v_base,

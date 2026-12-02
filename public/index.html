@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' data: https://*.supabase.co https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
 <title>FoodCheck — проверка состава</title>
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
@@ -67,10 +67,15 @@
           <div id="photoPanel">
             <label class="upload"><svg fill="none" stroke="currentColor" stroke-linejoin="round"><use href="#camera"/></svg><b>Загрузить фотографию</b><small>JPG, PNG, WEBP · до 10 МБ</small><input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
             <img id="preview" class="preview" alt="Загруженная этикетка" hidden>
-            <div class="notice">Автоматическое распознавание текста с фото подключается отдельно. Пока перепишите состав с этикетки в поле ниже. Фото остаётся в вашем браузере и никуда не отправляется.</div>
+            <div id="ocrStatus" class="ocrstatus" role="status" aria-live="polite" hidden>
+              <div class="barlabel"><span id="ocrStage"></span><b id="ocrPercent"></b></div>
+              <div class="bartrack" style="margin-bottom:0"><div id="ocrBar" class="barfill" style="width:0"></div></div>
+            </div>
+            <div class="row" style="margin-top:10px"><button id="ocrRetry" class="btn secondary" type="button" hidden>Распознать заново</button></div>
+            <div class="notice">Текст распознаётся прямо в вашем браузере: фото никуда не отправляется. При первом распознавании загружаются языковые данные (около 3 МБ). Фотографируйте этикетку ровно, ближе и без бликов; распознанный текст всегда проверяйте и исправляйте.</div>
           </div>
           <div class="field"><label for="name">Название продукта</label><input id="name" type="text" placeholder="Например, йогурт клубничный" maxlength="100"></div>
-          <div class="field"><label for="composition">Состав с этикетки</label><textarea id="composition" maxlength="4000" placeholder="Молоко, клубника, сахар, закваска…"></textarea></div>
+          <div class="field"><label for="composition">Состав с этикетки</label><textarea id="composition" maxlength="4000" placeholder="Молоко, клубника, сахар, закваска…"></textarea><small id="ocrHint" class="muted" hidden>Текст распознан с фото — сверьте его с этикеткой и исправьте ошибки до проверки.</small></div>
           <details id="nutritionDetails"><summary>Добавить КБЖУ и размер порции (необязательно)</summary>
             <div class="nutrition">
               <div class="field"><label for="kcal">ккал / 100 г</label><input id="kcal" type="number" min="0" max="1000" step="any" placeholder="—"></div>
@@ -113,7 +118,7 @@
           <p class="notice">Ограничения задаёте вы сами; наборы — лишь примеры, их можно изменить. Мы не определяем рацион при заболеваниях и не заменяем консультацию врача. Выбор сохраняется в вашем аккаунте.</p>
         </div>
         <div class="card"><h3>Как это работает</h3>
-          <div class="resultitem"><span class="miniicon">1</span><div><b>Добавьте этикетку</b><small>Состав текстом (фото — скоро).</small></div></div>
+          <div class="resultitem"><span class="miniicon">1</span><div><b>Добавьте этикетку</b><small>Фото этикетки или текст состава.</small></div></div>
           <div class="resultitem"><span class="miniicon">2</span><div><b>Сверьте ингредиенты</b><small>Получите понятные совпадения.</small></div></div>
           <div class="resultitem"><span class="miniicon">3</span><div><b>Сохраните проверку</b><small>Вернитесь к ней в истории.</small></div></div>
         </div>

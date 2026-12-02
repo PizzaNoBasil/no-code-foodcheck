@@ -1,6 +1,7 @@
 import * as api from './api.js';
 import { RULES, TEMPLATES, analyze } from './analyzer.js';
 import { validateCheckInput, ValidationError } from './validate.js';
+import { recognize, cancelOcr, editRatio, looksLikeText } from './ocr.js';
 
 const $ = (id) => document.getElementById(id);
 const NUM = ['kcal', 'protein', 'fat', 'carbs', 'sugars'];
@@ -31,6 +32,7 @@ const st = {
   votes: new Set(),
   reported: new Set(),
   teamEvents: [],
+  ocr: null, // {text, ms}: состав распознан с фото и вставлен в поле (для метрик качества распознавания)
 };
 
 function node(tag, cls, txt) {
@@ -245,12 +247,75 @@ function setTab(photo) {
 }
 
 let photoUrl = null;
+let photoFile = null;
+let ocrSeq = 0;
+
 function clearPhoto() {
+  ocrSeq++;
+  cancelOcr();
   if (photoUrl) URL.revokeObjectURL(photoUrl);
-  photoUrl = null;
+  photoUrl = null; photoFile = null; st.ocr = null;
   $('photo').value = '';
   $('preview').hidden = true;
   $('preview').removeAttribute('src');
+  $('ocrStatus').hidden = true;
+  $('ocrRetry').hidden = true;
+  $('ocrHint').hidden = true;
+}
+
+function ocrUi({ stage, percent }) {
+  const box = $('ocrStatus');
+  box.hidden = false;
+  box.classList.remove('fail');
+  $('ocrStage').textContent = stage;
+  $('ocrPercent').textContent = percent + '%';
+  $('ocrBar').style.width = percent + '%';
+  $('ocrBar').parentElement.hidden = false;
+}
+
+function ocrFail(msg) {
+  const box = $('ocrStatus');
+  box.hidden = false;
+  box.classList.add('fail');
+  $('ocrStage').textContent = msg;
+  $('ocrPercent').textContent = '';
+  $('ocrBar').parentElement.hidden = true;
+  $('ocrRetry').hidden = !photoFile;
+}
+
+async function runOcr(file) {
+  const id = ++ocrSeq;
+  $('ocrRetry').hidden = true;
+  st.ocr = null;
+  $('ocrHint').hidden = true;
+  ocrUi({ stage: 'Готовим изображение…', percent: 0 });
+  try {
+    const r = await recognize(file, (p) => { if (id === ocrSeq) ocrUi(p); });
+    if (id !== ocrSeq) return;
+    if (!looksLikeText(r.text) || r.confidence < 35) { // совсем неуверенный результат — это почти наверняка мусор, не подставляем его в поле
+      return ocrFail('Не удалось уверенно распознать текст. Сфотографируйте этикетку ровнее, ближе и без бликов — или введите состав вручную.');
+    }
+    const box = $('composition');
+    const typed = box.value.trim();
+    if (typed) {
+      const ok = await confirmDialog('Заменить текст состава?', 'В поле уже есть текст. Заменить его текстом, распознанным с фото?', { okLabel: 'Заменить' });
+      if (id !== ocrSeq) return;
+      if (!ok) { $('ocrStatus').hidden = true; return; }
+    }
+    box.value = r.text.slice(0, 4000);
+    st.ocr = { text: box.value, ms: r.ms };
+    const low = r.confidence < 65;
+    $('ocrHint').textContent = low
+      ? `Распознавание неуверенное (${Math.round(r.confidence)}%): в тексте могут быть пропуски и ошибки. Сверьте его с этикеткой или введите состав вручную.`
+      : 'Текст распознан с фото — сверьте его с этикеткой и исправьте ошибки до проверки.';
+    $('ocrHint').classList.toggle('low', low);
+    $('ocrHint').hidden = false;
+    $('ocrStatus').hidden = true;
+    toast(r.text.length > 4000 ? 'Текст длиннее 4000 символов и был обрезан. Проверьте его.' : 'Текст распознан. Проверьте его перед проверкой.');
+  } catch (e) {
+    if (id !== ocrSeq || e.message === 'cancelled') return;
+    ocrFail(errText(e) + ' Введите состав вручную.');
+  }
 }
 
 function onPhoto() {
@@ -263,9 +328,10 @@ function onPhoto() {
   setErr($('formError'), '');
   if (photoUrl) URL.revokeObjectURL(photoUrl);
   photoUrl = URL.createObjectURL(f);
+  photoFile = f;
   $('preview').src = photoUrl;
   $('preview').hidden = false;
-  toast('Фото загружено. Перепишите состав в поле ниже.');
+  runOcr(f);
 }
 
 function fillForm(x) {
@@ -295,7 +361,8 @@ function collectInput() {
   });
 }
 
-const toRow = (input, res) => ({
+const toRow = (input, res, extra = {}) => ({
+  ...extra,
   name: input.name,
   composition: input.composition,
   selected: input.selected,
@@ -333,7 +400,10 @@ async function onAnalyze() {
     const t0 = performance.now();
     const res = analyze({ composition: input.composition, selected: input.selected, customTerms: input.customTerms });
     const duration = performance.now() - t0;
-    st.current = await api.checks.create({ ...toRow(input, res), duration_ms: duration });
+    const extra = st.ocr
+      ? { source: 'photo', ocr_ms: Math.round(st.ocr.ms), ocr_edit_ratio: Number(editRatio(st.ocr.text, input.composition).toFixed(4)) }
+      : { source: 'text' };
+    st.current = await api.checks.create({ ...toRow(input, res, extra), duration_ms: duration });
     st.lastSig = sig;
     st.votes.clear(); st.reported.clear();
     renderResult();
@@ -365,6 +435,7 @@ async function doUpdate(input) {
 }
 
 function startEdit(c) {
+  clearPhoto();
   st.editingId = c.id;
   st.selected = [...c.selected];
   st.custom = [...(c.custom_terms || [])];
@@ -643,6 +714,10 @@ const METRIC_DEFS = [
   { label: 'Изменения сохранённых', val: (m) => m.updates, measures: 'Как часто пользователи правят сохранённые проверки.', how: 'Число событий check_updated.', source: 'events' },
   { label: 'Полезность результата', val: (m) => pct(m.helpful, m.votes), measures: 'Доля проверок, которые пользователь оценил 👍.', how: 'Проверки с оценкой «Да» / проверки с любой оценкой × 100%.', source: 'feedback (kind = helpful / not_helpful)' },
   { label: 'Обращения об ошибках словаря', val: (m) => pct(m.reports, m.results), measures: 'Как часто на результат жалуются: неверное совпадение или пропущенное слово.', how: 'Проверки хотя бы с одним обращением / результаты × 100%.', source: 'feedback (wrong_match, missed)' },
+  { label: 'Проверки по фото', val: (m) => pct(m.photo_results, m.results), measures: 'Какая доля проверок началась с распознавания фото, а не с ручного ввода.', how: 'Результаты с source = photo / все результаты × 100%.', source: 'events.meta.source ← checks.source' },
+  { label: 'Исправленные распознавания', val: (m) => pct(m.photo_edited, m.photo_results), measures: 'Как часто пользователю пришлось править текст, распознанный с фото (качество распознавания).', how: 'Проверки по фото, где исправлен хотя бы один символ / все проверки по фото × 100%.', source: 'events.meta.ocr_edit_ratio ← checks.ocr_edit_ratio' },
+  { label: 'Средняя доля исправлений', val: (m) => (m.avg_ocr_edit_ratio == null ? '—' : fmt(m.avg_ocr_edit_ratio * 100) + '%'), measures: 'Какую часть текста приходится переписывать после распознавания.', how: 'Среднее ocr_edit_ratio: расстояние Левенштейна между распознанным и итоговым текстом / длина более длинного, по проверкам по фото.', source: 'events.meta.ocr_edit_ratio' },
+  { label: 'Среднее время распознавания', val: (m) => (m.avg_ocr_ms == null ? '—' : fmt(m.avg_ocr_ms / 1000, 1) + ' с'), measures: 'Сколько ждёт пользователь результата распознавания фото (включая первую загрузку данных).', how: 'Среднее ocr_ms по проверкам по фото.', source: 'events.meta.ocr_ms' },
   { label: 'Вернулись', val: (m) => pct(m.returned_users, m.saving_users), measures: 'Доля пользователей, сохранявших проверки не менее чем в два разных дня (UTC).', how: 'Пользователи с сохранениями в ≥2 датах / пользователи с ≥1 сохранением × 100%.', source: 'checks.saved_at' },
 ];
 
@@ -747,6 +822,8 @@ function bind() {
   $('textTab').onclick = () => setTab(false);
   setTab(true);
   $('photo').onchange = onPhoto;
+  $('ocrRetry').onclick = () => { if (photoFile) runOcr(photoFile); };
+  $('composition').addEventListener('input', () => { if (!$('composition').value.trim()) { st.ocr = null; $('ocrHint').hidden = true; } });
   $('preview').onerror = () => { clearPhoto(); setErr($('formError'), 'Не удалось открыть изображение. Попробуйте другое фото.'); };
   document.querySelectorAll('[data-example]').forEach((b) => (b.onclick = () => {
     const x = EXAMPLES[b.dataset.example];

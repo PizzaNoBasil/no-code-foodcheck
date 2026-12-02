@@ -63,3 +63,6 @@ label.row.muted input{margin-top:3px;flex:none}
 .defs td:first-child{font-size:15px}
 .defs td:first-child::before{display:none}
 }
+.ocrstatus{background:#f1f5ee;border-radius:10px;padding:10px 12px;margin-top:10px}
+.ocrstatus.fail{background:#fcece6;color:#982e24}
+#ocrHint.low{color:var(--amber);font-weight:650;background:var(--amberbg);padding:8px 10px;border-radius:9px}

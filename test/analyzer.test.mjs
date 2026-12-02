@@ -70,6 +70,19 @@ test('шаблонные символы в своих словах не лома
   assert.equal(run('вода, соль', [], ['a.*b', '(x']).verdict, 'ok');
 });
 
+test('особенности распознанных этикеток: заглавные, О вместо 0, латинские «двойники», тире, десятичная запятая', () => {
+  assert.equal(run('СОСТАВ: МОЛОКО, САХАР', ['milk', 'sugar']).verdict, 'avoid');
+  assert.deepEqual(found(run('краситель, Е2О2, соль', ['preservatives']), 'preservatives'), ['e202']); // буква О вместо нуля
+  assert.deepEqual(found(run('E2О2', ['preservatives']), 'preservatives'), ['e202']);
+  assert.deepEqual(found(run('Е202а, соль', ['preservatives']), 'preservatives'), ['e202a']);
+  assert.equal(run('еооо, соль', ['preservatives']).verdict, 'ok'); // не код
+  assert.deepEqual(found(run('вода, caxap, соль', ['sugar']), 'sugar'), ['сахар']); // латиница вместо кириллицы
+  assert.deepEqual(found(run('Moлoкo, соль', ['milk']), 'milk'), ['молоко']);
+  assert.equal(run('sugar, milk', ['sugar', 'milk']).verdict, 'ok'); // английский текст не искажается и не ищется
+  assert.deepEqual(found(run('глюкозно–фруктозный сироп', ['sugar']), 'sugar'), ['глюкозно-фруктозный сироп']); // длинное тире
+  assert.equal(run('вода, соль 1,5%, сахар', ['sugar']).findings[0].items[0].position, 3); // десятичная запятая не делит ингредиенты
+});
+
 test('нормализация', () => {
   assert.equal(normalize('Ёж  Е-202'), 'еж e202');
   assert.equal(normalize('сёмга'), 'семга');

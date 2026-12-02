@@ -53,14 +53,17 @@ export const sampleCheck = (over = {}) => ({
   verdict: 'avoid',
   duration_ms: 1.5,
   saved: false,
+  source: 'text',
+  ocr_ms: null,
+  ocr_edit_ratio: null,
   ...over,
 });
 
 export async function insertCheck(db, userId, over = {}) {
   const c = sampleCheck(over);
   const r = await as(db, userId, () => db.query(
-    `insert into public.checks (name, composition, selected, custom_terms, nutrition, portion, is_test, findings, verdict, duration_ms, saved)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
-    [c.name, c.composition, c.selected, c.custom_terms, JSON.stringify(c.nutrition), c.portion, c.is_test, JSON.stringify(c.findings), c.verdict, c.duration_ms, c.saved]));
+    `insert into public.checks (name, composition, selected, custom_terms, nutrition, portion, is_test, findings, verdict, duration_ms, saved, source, ocr_ms, ocr_edit_ratio)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`,
+    [c.name, c.composition, c.selected, c.custom_terms, JSON.stringify(c.nutrition), c.portion, c.is_test, JSON.stringify(c.findings), c.verdict, c.duration_ms, c.saved, c.source, c.ocr_ms, c.ocr_edit_ratio]));
   return r.rows[0].id;
 }
