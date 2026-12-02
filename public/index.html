@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<title>FoodCheck — проверка состава</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="scan" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4M7 12h10M9 9h6m-6 6h6"/></symbol><symbol id="history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 3 6.7M3 4v8h8m1-5v5l4 2"/></symbol><symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v18h18M8 16v-5m5 5V7m5 9v-8"/></symbol><symbol id="team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 5a3.5 3.5 0 0 1 0 7m2.5 2c2 .8 3 2.6 3 5"/></symbol><symbol id="camera" viewBox="0 0 24 24"><path d="M4 6h4l2-3h4l2 3h4a1 1 0 0 1 1 1v12H3V7a1 1 0 0 1 1-1z"/><circle cx="12" cy="12" r="4"/></symbol><symbol id="leaf" viewBox="0 0 24 24"><path d="M20 3C10 3 4 7 4 14a6 6 0 0 0 6 6c7 0 10-7 10-17zM3 21l11-11"/></symbol></svg>
+
+<!-- Экран: проект Supabase не подключён -->
+<div id="setup" class="authwrap" hidden>
+  <div class="card authcard">
+    <h1>Нужно подключить базу данных</h1>
+    <p class="muted" style="margin-top:12px">В файле <code>public/config.js</code> пусты <code>SUPABASE_URL</code> и <code>SUPABASE_ANON_KEY</code>. Создайте проект Supabase, выполните <code>supabase/schema.sql</code> и вставьте два публичных значения. Подробности — в README.</p>
+  </div>
+</div>
+
+<!-- Экран: вход / регистрация -->
+<div id="auth" class="authwrap" hidden>
+  <div class="card authcard">
+    <div class="brand" style="color:var(--ink);margin-bottom:6px"><div class="brandmark"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#leaf"/></svg></div>FoodCheck</div>
+    <p class="muted">Состав без загадок. Войдите, чтобы ваши проверки сохранялись.</p>
+    <div class="tabbar" role="group" aria-label="Вход или регистрация" style="margin-top:18px">
+      <button id="loginTab" class="active" type="button" aria-pressed="true">Вход</button>
+      <button id="registerTab" type="button" aria-pressed="false">Регистрация</button>
+    </div>
+    <form id="authForm" novalidate>
+      <div class="field"><label for="email">Email</label><input id="email" type="text" inputmode="email" autocomplete="email" maxlength="120"></div>
+      <div class="field"><label for="password">Пароль</label><input id="password" type="password" autocomplete="current-password" maxlength="200"><small id="passwordHint" class="muted" hidden>Не короче 8 символов.</small></div>
+      <div id="authError" class="error" role="alert" hidden></div>
+      <div id="authInfo" class="notice" role="status" hidden></div>
+      <button id="authSubmit" class="btn full" type="submit" style="margin-top:14px">Войти</button>
+    </form>
+  </div>
+</div>
+
+<div class="shell" id="shell" hidden>
+<aside>
+  <div><div class="brand"><div class="brandmark"><svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#leaf"/></svg></div>FoodCheck<span style="font-size:13px;color:#c2d9a8;letter-spacing:0">AI</span></div><div class="tagline">Состав без загадок</div></div>
+  <nav class="nav" aria-label="Разделы">
+    <button class="active" data-page="check"><svg fill="none" stroke="currentColor"><use href="#scan"/></svg>Проверка</button>
+    <button data-page="history"><svg fill="none" stroke="currentColor"><use href="#history"/></svg>История</button>
+    <button data-page="analytics"><svg fill="none" stroke="currentColor"><use href="#chart"/></svg>Моя статистика</button>
+    <button data-page="team" id="teamNav" hidden><svg fill="none" stroke="currentColor"><use href="#team"/></svg>Панель команды</button>
+  </nav>
+  <div class="asidefoot"><b id="userEmail"></b><span id="userRole"></span><button id="logout" class="btn secondary" style="margin-top:12px;width:100%;min-height:36px;padding:7px">Выйти</button><div style="margin-top:12px">Версия 0.5</div></div>
+</aside>
+<main class="main">
+  <div class="top"><span class="eyebrow">Питание / проверка состава</span><span class="pill"><span class="dot"></span><span id="roleBadge">Пользователь</span></span></div>
+
+  <!-- ПРОВЕРКА -->
+  <section id="page-check">
+    <div class="hero"><div><div class="eyebrow" style="margin-bottom:9px">Покупайте осознанно</div><h1>Что внутри продукта?</h1><p>Проверьте этикетку, найдите ингредиенты, которые хотите исключить, и сохраните результат.</p></div>
+      <svg class="hero-art" viewBox="0 0 150 138" fill="none" stroke="currentColor" stroke-width="2"><rect x="37" y="17" width="79" height="106" rx="13" transform="rotate(8 76 70)" fill="#f5f9e9"/><path d="M61 35h34M56 48h43M54 61h27M52 74h43M50 87h30" stroke-linecap="round"/><circle cx="106" cy="94" r="25" fill="#deebc9"/><path d="m95 94 8 8 14-17" stroke-width="3" stroke-linecap="round"/><path d="M15 36V17h19m94 0h10v19M15 101v19h19" stroke-linecap="round"/></svg></div>
+    <div class="steps"><span class="step on"><i>1</i> Состав</span><span class="stepsep"></span><span class="step" id="step2"><i>2</i> Результат</span><span class="stepsep"></span><span class="step" id="step3"><i>3</i> Сохранение</span></div>
+    <div class="layout">
+      <div>
+        <div class="card" id="inputcard">
+          <div class="heading"><div><h2 id="inputTitle">Проверить продукт</h2><p class="muted">Добавьте состав с упаковки.</p></div><div class="miniicon"><svg fill="none" stroke="currentColor"><use href="#scan"/></svg></div></div>
+          <div id="editBanner" class="banner" hidden><span>Вы редактируете сохранённую проверку.</span><button id="cancelEdit" class="btn ghost" type="button">Отменить</button></div>
+          <div class="tabbar" role="group" aria-label="Способ ввода"><button id="photoTab" class="active" type="button">Фото этикетки</button><button id="textTab" type="button">Ввод текста</button></div>
+          <div id="photoPanel">
+            <label class="upload"><svg fill="none" stroke="currentColor" stroke-linejoin="round"><use href="#camera"/></svg><b>Загрузить фотографию</b><small>JPG, PNG, WEBP · до 10 МБ</small><input type="file" id="photo" accept="image/jpeg,image/png,image/webp"></label>
+            <img id="preview" class="preview" alt="Загруженная этикетка" hidden>
+            <div class="notice">Автоматическое распознавание текста с фото подключается отдельно. Пока перепишите состав с этикетки в поле ниже. Фото остаётся в вашем браузере и никуда не отправляется.</div>
+          </div>
+          <div class="field"><label for="name">Название продукта</label><input id="name" type="text" placeholder="Например, йогурт клубничный" maxlength="100"></div>
+          <div class="field"><label for="composition">Состав с этикетки</label><textarea id="composition" maxlength="4000" placeholder="Молоко, клубника, сахар, закваска…"></textarea></div>
+          <details id="nutritionDetails"><summary>Добавить КБЖУ и размер порции (необязательно)</summary>
+            <div class="nutrition">
+              <div class="field"><label for="kcal">ккал / 100 г</label><input id="kcal" type="number" min="0" max="1000" step="any" placeholder="—"></div>
+              <div class="field"><label for="protein">Белки, г</label><input id="protein" type="number" min="0" max="100" step="any" placeholder="—"></div>
+              <div class="field"><label for="fat">Жиры, г</label><input id="fat" type="number" min="0" max="100" step="any" placeholder="—"></div>
+              <div class="field"><label for="carbs">Углеводы, г</label><input id="carbs" type="number" min="0" max="100" step="any" placeholder="—"></div>
+              <div class="field"><label for="sugars">из них сахара, г</label><input id="sugars" type="number" min="0" max="100" step="any" placeholder="—"></div>
+            </div>
+            <div class="field"><label for="portion">Порция, г</label><input id="portion" type="number" min="1" max="10000" step="any" value="100"></div>
+          </details>
+          <div class="section-title fieldtitle">Попробовать учебный пример</div>
+          <div class="examples"><button class="chip" data-example="yogurt" type="button">Йогурт</button><button class="chip" data-example="oats" type="button">Овсянка</button><button class="chip" data-example="bar" type="button">Батончик</button></div>
+          <div class="row" style="margin-top:15px"><label class="row muted"><input id="isTest" type="checkbox" style="accent-color:var(--green)"> Учебная проверка (считается отдельно от фактических)</label></div>
+          <div id="formError" class="error" role="alert" hidden></div>
+          <button id="analyze" class="btn full" style="margin-top:16px" type="button"><svg class="icon" fill="none" stroke="currentColor"><use href="#scan"/></svg><span id="analyzeLabel">Проверить состав</span></button>
+        </div>
+
+        <div id="resultcard" class="card" hidden>
+          <div class="heading"><div><div class="eyebrow">Результат проверки</div><h2 id="resultName" style="margin-top:5px"></h2></div><span id="resultType" class="badge neutral"></span></div>
+          <div id="resultStatus" class="status"></div>
+          <div id="resultItems"></div>
+          <div class="missed"><label for="missedTerm" class="fieldtitle">Не нашли что-то из состава?</label><div class="row"><input id="missedTerm" type="text" maxlength="60" placeholder="Например, сироп агавы" style="flex:1;min-width:150px"><button id="missedBtn" class="btn secondary" type="button">Сообщить</button></div></div>
+          <div class="section-title fieldtitle" id="nutritionTitle"></div>
+          <div id="nutritionResult" class="metricgrid"></div>
+          <details><summary>Исходный состав</summary><p id="resultComposition" class="resulttext" style="margin-top:10px"></p></details>
+          <div class="notice">Совпадения проверяются по ограниченному словарю. Их отсутствие не доказывает безопасность продукта. Это не медицинская рекомендация.</div>
+          <div class="row vote" style="margin-top:14px"><span class="muted">Результат полезен?</span><button id="voteUp" class="btn secondary" type="button" aria-pressed="false">👍 Да</button><button id="voteDown" class="btn secondary" type="button" aria-pressed="false">👎 Нет</button></div>
+          <div id="feedbackMessage" class="notice" aria-live="polite" hidden></div>
+          <div class="row" style="margin-top:16px"><button id="save" class="btn" type="button">Сохранить результат</button><button id="newCheck" class="btn secondary" type="button">Новая проверка</button></div>
+          <div id="saveMessage" aria-live="polite" class="notice" hidden></div>
+        </div>
+      </div>
+      <div>
+        <div class="card"><div class="heading"><div><h2>Мои ограничения</h2><p class="muted">Выберите, что искать в составе.</p></div><div class="miniicon"><svg fill="none" stroke="currentColor"><use href="#leaf"/></svg></div></div>
+          <div class="fieldtitle" style="margin-bottom:8px">Готовые наборы</div>
+          <div class="examples" id="templates"></div>
+          <div id="ruleList" style="margin-top:8px"></div>
+          <div class="field"><label for="customTerm">Свои слова</label><div class="row"><input id="customTerm" type="text" maxlength="40" placeholder="Например, лук" style="flex:1;min-width:120px"><button id="addCustom" class="btn secondary" type="button">Добавить</button></div></div>
+          <div id="customList" class="examples"></div>
+          <p class="notice">Ограничения задаёте вы сами; наборы — лишь примеры, их можно изменить. Мы не определяем рацион при заболеваниях и не заменяем консультацию врача. Выбор сохраняется в вашем аккаунте.</p>
+        </div>
+        <div class="card"><h3>Как это работает</h3>
+          <div class="resultitem"><span class="miniicon">1</span><div><b>Добавьте этикетку</b><small>Состав текстом (фото — скоро).</small></div></div>
+          <div class="resultitem"><span class="miniicon">2</span><div><b>Сверьте ингредиенты</b><small>Получите понятные совпадения.</small></div></div>
+          <div class="resultitem"><span class="miniicon">3</span><div><b>Сохраните проверку</b><small>Вернитесь к ней в истории.</small></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ИСТОРИЯ -->
+  <section id="page-history" hidden>
+    <div class="pagehead"><div class="eyebrow">Личный кабинет</div><h1>История проверок</h1><p class="muted">Результаты, сохранённые в вашем аккаунте.</p></div>
+    <div class="card"><div class="heading"><h2>Мои продукты</h2><button class="btn secondary" data-go="check" type="button">Новая проверка</button></div><div id="historyError" class="error" role="alert" hidden></div><div id="historyList"></div></div>
+  </section>
+
+  <!-- МОЯ СТАТИСТИКА -->
+  <section id="page-analytics" hidden>
+    <div class="pagehead"><div class="eyebrow">Личный кабинет</div><h1>Моя статистика</h1><p class="muted">Ваши проверки продуктов и найденные ингредиенты.</p></div>
+    <div class="card"><div class="heading"><div><h2>Мои проверки</h2><p class="muted">За всё время · по сохранённой истории</p></div><div class="row"><label for="metricFilter" class="muted">Данные</label><select id="metricFilter"><option value="actual">Фактические</option><option value="test">Учебные</option><option value="all">Все</option></select></div></div>
+      <div id="personalMetrics" class="metricgrid auto"></div><p id="personalEmpty" class="notice" hidden>Нет сохранённых проверок для выбранного типа данных. Проверьте продукт и сохраните результат.</p><div id="personalSummary" class="muted"></div></div>
+    <div class="card"><div class="heading"><div><h2>Найденные ингредиенты</h2><p class="muted">Сколько сохранённых проверок содержат совпадения в каждой выбранной категории.</p></div></div><div id="categoryBars"></div><p class="notice">Одна проверка может попасть в несколько категорий. Непроверенные категории не считаются отсутствующими. Отсутствие совпадений не гарантирует безопасность продукта.</p></div>
+    <div class="card"><div class="heading"><div><h2>Последние 7 дней</h2><p class="muted">Количество сохранённых проверок по дате анализа.</p></div></div><div id="dayBars"></div></div>
+    <div class="card"><h2>Данные и расчёты</h2><details><summary>Как считается личная статистика</summary><p class="muted" style="margin-top:10px">Источник: ваши сохранённые записи таблицы checks. «Сохранено проверок» — число записей, а не уникальных товаров. «С совпадениями» — записи, где итог «не подходит» или «осторожно». «Без совпадений» — остальные. Доля без совпадений = такие записи / все сохранённые × 100%. При отсутствии записей выводится прочерк. По категориям: проверки с совпадениями / проверки, в которых категория была выбрана. Дни считаются по времени сохранения в часовом поясе браузера. Расчёт использует выбранный тип данных.</p></details></div>
+  </section>
+
+  <!-- ПАНЕЛЬ КОМАНДЫ (admin) -->
+  <section id="page-team" hidden>
+    <div class="pagehead"><div class="eyebrow">Только для администратора</div><h1>Панель команды</h1><p class="muted">Метрики использования, сверка с исходными записями и очередь обращений. Тексты составов и названия продуктов пользователей здесь не показываются.</p></div>
+    <div class="card"><div class="heading"><div><h2>Метрики</h2><p class="muted">Расчёт выполняет база данных по таблицам events, checks и feedback.</p></div><div class="row"><label for="teamFilter" class="muted">Данные</label><select id="teamFilter"><option value="actual">Фактические</option><option value="test">Учебные</option><option value="all">Все</option></select><button id="teamRefresh" class="btn secondary" type="button">Обновить</button></div></div>
+      <div id="teamError" class="error" role="alert" hidden></div>
+      <div id="teamMetrics" class="metricgrid auto"></div>
+      <div class="tablewrap"><table><thead><tr><th>Метрика</th><th>Значение</th><th>Что измеряет</th><th>Как считается</th><th>Источник данных</th></tr></thead><tbody id="metricDefs"></tbody></table></div></div>
+    <div class="card"><div class="heading"><div><h2>Сверка с исходными записями</h2><p class="muted">Число сохранённых проверок по событиям должно совпадать с числом записей в таблице checks.</p></div></div><div id="reconcile"></div></div>
+    <div class="card"><div class="heading"><h2>Что находят чаще всего</h2></div><div class="aboutgrid"><div><h3>Найденные слова</h3><div id="topTerms" style="margin-top:10px"></div></div><div><h3>Выбранные ограничения</h3><div id="topRestrictions" style="margin-top:10px"></div></div></div></div>
+    <div class="card"><div class="heading"><div><h2>Очередь обращений</h2><p class="muted">Жалобы на неверные совпадения и пропущенные слова — основа для улучшения словаря.</p></div></div><div id="queue"></div></div>
+    <div class="card"><div class="heading"><h2>Журнал событий</h2><button class="btn secondary" id="export" type="button">Выгрузить JSON</button></div><div class="tablewrap"><table><thead><tr><th>Время</th><th>Событие</th><th>Пользователь</th><th>ID проверки</th><th>Тип данных</th></tr></thead><tbody id="eventRows"></tbody></table></div><p class="muted" style="margin-top:10px">Показаны последние 100 событий выбранного типа данных.</p></div>
+  </section>
+
+  <footer class="footer">FoodCheck AI · информация о составе не заменяет проверку этикетки и консультацию специалиста.</footer>
+</main>
+</div>
+
+<dialog id="confirmDialog"><h2 id="dialogTitle"></h2><p id="dialogText"></p><div class="row spread"><button id="cancelDialog" class="btn secondary" type="button">Отмена</button><button id="confirmAction" class="btn" type="button">Подтвердить</button></div></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
