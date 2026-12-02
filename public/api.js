@@ -49,7 +49,9 @@ export const auth = {
 };
 
 export const profile = {
-  async role() { const d = await guard(sb.from('profiles').select('role').maybeSingle()); return d?.role || 'user'; },
+  // Админ по политике RLS видит ВСЕ профили, поэтому без фильтра по id запрос вернул бы много строк
+  // (и maybeSingle() завершился бы ошибкой). Всегда спрашиваем только свой профиль.
+  async role(userId) { const d = await guard(sb.from('profiles').select('role').eq('id', userId).maybeSingle()); return d?.role || 'user'; },
 };
 
 export const settings = {

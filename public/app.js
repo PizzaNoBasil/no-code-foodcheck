@@ -127,7 +127,10 @@ async function onAuthSubmit(ev) {
 
 async function enter(session) {
   $('userEmail').textContent = session.user.email;
-  try { st.role = await api.profile.role(); } catch { st.role = 'user'; }
+  try { st.role = await api.profile.role(session.user.id); } catch (e) {
+    st.role = 'user'; // безопасное значение по умолчанию, но не молча: иначе администратор не поймёт, почему пропала панель
+    toast('Не удалось определить роль: ' + errText(e) + ' Обновите страницу.');
+  }
   const admin = st.role === 'admin';
   $('teamNav').hidden = !admin;
   $('userRole').textContent = admin ? 'Роль: администратор' : 'Роль: пользователь';
