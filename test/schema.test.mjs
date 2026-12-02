@@ -215,3 +215,14 @@ test('метрики распознавания считаются по исхо
   assert.ok(Math.abs(m.avg_ocr_ms - Number(src.ms)) < 1e-6);
   assert.ok(Math.abs(m.avg_ocr_edit_ratio - Number(src.ratio)) < 1e-6);
 });
+
+test('роль читается по своему id: админ видит все профили, но свой запрос возвращает ровно одну строку', async () => {
+  // Регрессия: приложение спрашивало «select role from profiles» без фильтра. У админа это все профили,
+  // поэтому при двух и более пользователях maybeSingle() падал и админ молча становился «пользователем».
+  const all = await q(admin, 'select id, role from public.profiles');
+  assert.ok(all.rows.length > 1, 'админ видит несколько профилей');
+  const mine = await q(admin, 'select role from public.profiles where id = $1', [admin]);
+  assert.deepEqual(mine.rows, [{ role: 'admin' }]);
+  const aliceRows = await q(alice, 'select id from public.profiles');
+  assert.equal(aliceRows.rows.length, 1, 'обычный пользователь видит только свой профиль');
+});
