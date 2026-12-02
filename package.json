@@ -1,0 +1,15 @@
+{
+  "name": "no-code-foodcheck",
+  "version": "0.5.0",
+  "description": "FoodCheck AI — проверка состава продуктов (учебный MVP, ДЗ №2)",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node scripts/dev-server.mjs",
+    "test": "node --test --no-warnings \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.2.17"
+  }
+}
