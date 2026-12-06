@@ -614,7 +614,8 @@ function flash(s) { $('feedbackMessage').textContent = s; $('feedbackMessage').h
 
 async function onMissed() {
   const term = $('missedTerm').value.trim();
-  if (!term || term.length > 60) return flash('Введите слово или фразу, не длиннее 60 символов.');
+  if (!term) return flash('Введите слово или фразу, которой не хватает в результате.');
+  if (term.length > 60) return flash('Слишком длинно: не больше 60 символов.');
   await report('missed', term);
   if (!$('feedbackMessage').textContent.startsWith('Нет') ) $('missedTerm').value = '';
 }
@@ -844,6 +845,12 @@ function bind() {
   setTab(true);
   $('photo').onchange = onPhoto;
   $('ocrRetry').onclick = () => { if (photoFile) runOcr(photoFile); };
+  // Браузер молча обрезает вставленный текст по maxlength — предупреждаем, что часть состава не поместилась.
+  $('composition').addEventListener('paste', (e) => {
+    const box = $('composition');
+    const pasted = (e.clipboardData && e.clipboardData.getData('text')) || '';
+    if (box.value.length - (box.selectionEnd - box.selectionStart) + pasted.length > box.maxLength) toast(`Вставленный текст длиннее ${box.maxLength} символов и будет обрезан.`);
+  });
   $('composition').addEventListener('input', () => { if (!$('composition').value.trim()) { st.ocr = null; $('ocrHint').hidden = true; } });
   $('preview').onerror = () => { clearPhoto(); setErr($('formError'), 'Не удалось открыть изображение. Попробуйте другое фото.'); };
   document.querySelectorAll('[data-example]').forEach((b) => (b.onclick = () => {

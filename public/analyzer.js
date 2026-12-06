@@ -181,11 +181,41 @@ function ingredientRanges(text) {
 }
 
 const TRACE_RE = /(может содержать|могут содержаться|следы|следов|возможн\S* (?:содерж|наличие)|на (?:одном )?оборудовании|на предприятии)/;
-const NEG_RE = /(?:^|\s)(?:без|не содержит|не содержат)\s+(?:\S+\s+){0,2}$/;
+// Отрицание: «без сахара», «не содержит сахар», «не содержит сахара, консервантов», «сахар отсутствует», «0% сахара».
+// Консервативно: ингредиент считается отсутствующим только в явной формулировке, иначе его лучше показать (ложная тревога
+// безопаснее пропущенного ингредиента). Кавычки, скобки и маркеры списка перед формулировкой не мешают.
+const L = '(?<![\\p{L}\\p{N}])';
+const R = '(?![\\p{L}\\p{N}])';
+const NEG_TRIGGER = new RegExp(L + '(?:без|не\\s+содержит(?:ся)?|не\\s+содержат(?:ся)?|не\\s+имеет|не\\s+является\\s+источником|не\\s+добавля\\S*|не\\s+добавлен\\S*)' + R, 'gu');
+// слова, после которых отрицание заканчивается: «без сахара, но содержит сахарозаменители»
+const NEG_RESET = new RegExp(L + '(?:но|однако|кроме|содержит|содержат|содержатся|может|могут|с|со)' + R, 'u');
+const NEG_POSTFIX = new RegExp('^[\\s:()\\-–—]{0,3}(?:полностью\\s+)?(?:отсутствует|отсутствуют|нет' + R + '|не\\s+содержит(?:ся)?|не\\s+содержат(?:ся)?)', 'u');
+const ZERO_PREFIX = /(?<![\d.,])0(?:[.,]0+)?\s*(?:%|г(?![\p{L}])|мг(?![\p{L}]))\s*(?:\p{L}+\s+){0,2}$/u;
+const SENT_END = /[.!?;\n]/g;
 
-function isNegated(text, start) {
-  const clause = text.slice(Math.max(0, start - 40), start).split(/[,.;:()]/).pop();
-  return NEG_RE.test(clause);
+function isNegated(text, start, end) {
+  let from = 0;
+  for (const m of text.slice(0, start).matchAll(SENT_END)) from = m.index + 1; // начало текущего предложения
+  const before = text.slice(from, start);
+
+  if (ZERO_PREFIX.test(before)) return true; // «0% сахара», «0 г сахара»
+
+  let trig = null;
+  for (const m of before.matchAll(NEG_TRIGGER)) trig = m; // ближайшая формулировка отрицания слева
+  if (trig) {
+    const gap = before.slice(trig.index + trig[0].length);
+    const words = (gap.match(/[\p{L}\p{N}]+/gu) || []).length;
+    const seps = (gap.match(/[,:]|\sи\s|\sили\s/g) || []).length; // элементы перечисления
+    const lead = before.slice(0, trig.index);
+    const leadWords = (lead.match(/[\p{L}\p{N}]+/gu) || []).length;
+    if (!NEG_RESET.test(gap) && !/[()[\]]/.test(gap)) {
+      if (seps === 0 && words <= 4) return true; // «без добавления сахара», «не содержит добавленного сахара»
+      // «Не содержит сахара, консервантов, красителей»: перечисление допустимо только если формулировка открывает предложение
+      if (seps <= 3 && words <= 8 && leadWords <= 1 && !lead.includes(',')) return true;
+    }
+  }
+
+  return NEG_POSTFIX.test(text.slice(end, end + 40)); // «сахар отсутствует», «сахара нет», «сахар (не содержит)»
 }
 
 function isTrace(text, start) {
@@ -210,7 +240,7 @@ export function analyze({ composition, selected, customTerms = [] }) {
     let spans = spansFor(text, rule.terms);
     if (rule.codes) spans = spans.concat(codeSpans(text, rule.codes));
     const excl = rule.exclude ? spansFor(text, rule.exclude) : [];
-    spans = dropContained(spans).filter((s) => !excl.some((e) => e.start <= s.start && e.end >= s.end) && !isNegated(text, s.start));
+    spans = dropContained(spans).filter((s) => !excl.some((e) => e.start <= s.start && e.end >= s.end) && !isNegated(text, s.start, s.end));
     const items = [];
     for (const s of spans.sort((a, b) => a.start - b.start)) {
       const trace = isTrace(text, s.start);
