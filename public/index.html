@@ -46,9 +46,13 @@
     <button class="active" data-page="check"><svg fill="none" stroke="currentColor"><use href="#scan"/></svg>Проверка</button>
     <button data-page="history"><svg fill="none" stroke="currentColor"><use href="#history"/></svg>История</button>
     <button data-page="analytics"><svg fill="none" stroke="currentColor"><use href="#chart"/></svg>Моя статистика</button>
+    <a id="telegramNav" class="telegram-nav" aria-disabled="true" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3 3 10.5l7 3L17 20l4-17ZM10 13.5 21 3"/></svg>
+      <span id="telegramLabel">Telegram-бот <small>Скоро</small></span>
+    </a>
     <button data-page="team" id="teamNav" hidden><svg fill="none" stroke="currentColor"><use href="#team"/></svg>Панель команды</button>
   </nav>
-  <div class="asidefoot"><b id="userEmail"></b><span id="userRole"></span><button id="logout" class="btn secondary" style="margin-top:12px;width:100%;min-height:36px;padding:7px">Выйти</button><div style="margin-top:12px">Версия 0.5</div></div>
+  <div class="asidefoot"><b id="userEmail"></b><span id="userRole"></span><button id="logout" class="btn secondary" style="margin-top:12px;width:100%;min-height:36px;padding:7px">Выйти</button><div style="margin-top:12px">Версия 0.6</div></div>
 </aside>
 <main class="main">
   <div class="top"><span class="eyebrow">Питание / проверка состава</span><span class="pill"><span class="dot"></span><span id="roleBadge">Пользователь</span></span></div>
@@ -162,5 +166,13 @@
 
 <dialog id="confirmDialog"><h2 id="dialogTitle"></h2><p id="dialogText"></p><div class="row spread"><button id="cancelDialog" class="btn secondary" type="button">Отмена</button><button id="confirmAction" class="btn" type="button">Подтвердить</button></div></dialog>
 <div class="toast" id="toast" role="status" hidden></div>
-</body>
+<dialog id="tgLinkDialog" aria-labelledby="tgTitle">
+<h2 id="tgTitle">Telegram и FoodCheck</h2>
+<p id="tgStatus" role="status"></p>
+<div class="row">
+<button id="tgIssue" class="btn" hidden>Разрешить доступ</button>
+<a id="tgOpen" class="btn" style="text-decoration:none" target="_blank" rel="noopener noreferrer" hidden>Открыть бота</a>
+<button id="tgRevoke" class="btn secondary" hidden>Отключить Telegram</button>
+<button id="tgClose" class="btn ghost">Закрыть</button>
+</div></dialog></body>
 </html>

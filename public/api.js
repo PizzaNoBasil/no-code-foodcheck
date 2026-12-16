@@ -92,3 +92,5 @@ export const admin = {
   queue: () => guard(sb.from('feedback').select('id, check_id, user_id, kind, term, created_at, is_test').in('kind', ['wrong_match', 'missed']).eq('status', 'new').order('created_at', { ascending: true }).limit(200)),
   resolve: (id) => guard(sb.from('feedback').update({ status: 'done' }).eq('id', id)),
 };
+
+export const telegramLink = action_name => guard(sb.rpc('fc_tg_manage',{action_name}));
