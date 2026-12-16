@@ -102,3 +102,4 @@ export const exportLog = {
     return d[0]?.spreadsheet_id || null;
   },
 };
+export const telegramLink = action_name => guard(sb.rpc('fc_tg_manage',{action_name}));

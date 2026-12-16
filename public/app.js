@@ -1,3 +1,4 @@
+import { TELEGRAM_BOT_USERNAME } from './config.js';
 import * as api from './api.js';
 import { GOOGLE_CLIENT_ID } from './config.js';
 import { exportChecks, spreadsheetUrl } from './sheets.js';
@@ -7,8 +8,63 @@ import { validateCheckInput, ValidationError } from './validate.js';
 import { recognize, cancelOcr, editRatio, looksLikeText } from './ocr.js';
 
 const $ = (id) => document.getElementById(id);
+
+const telegramName = TELEGRAM_BOT_USERNAME.trim().replace(/^@/, '');
+if (/^[a-z][a-z0-9_]{1,28}bot$/i.test(telegramName)) {
+  const link = $('telegramNav');
+  link.href = 'https://t.me/' + telegramName;
+  link.removeAttribute('aria-disabled');
+  $('telegramLabel').textContent = 'Открыть Telegram-бота';
+}
+
 const NUM = ['kcal', 'protein', 'fat', 'carbs', 'sugars'];
 const NUM_NAMES = { kcal: 'ккал', protein: 'Белки, г', fat: 'Жиры, г', carbs: 'Углеводы, г', sugars: 'из них сахара, г' };
+const tgDialog = $('tgLinkDialog');
+const tgStatus = $('tgStatus');
+let tgEpoch=0;
+function resetTg(){
+  tgEpoch++;
+  $('tgOpen').removeAttribute('href');
+  $('tgOpen').hidden=true;
+  $('tgIssue').hidden=true;
+  $('tgRevoke').hidden=true;
+  tgStatus.textContent='';
+}
+tgDialog.onclose=resetTg;
+async function tgManage(action) {
+  resetTg();
+  const epoch=tgEpoch;
+  tgStatus.textContent='Проверяем подключение…';
+  try {
+    const value=await api.telegramLink(action);
+    if(epoch!==tgEpoch||!tgDialog.open)return;
+    const linked=value==='linked', invite=/^[a-f0-9]{64}$/.test(value);
+    tgStatus.textContent=linked?'Telegram подключён. В боте нажмите «Мои продукты».':
+      invite?'Откройте бота и нажмите «Запустить». Ссылка действует 5 минут. Не пересылайте её.':
+      action==='unlink'?'Доступ отключён. Ранее добавленные блюда останутся в дневнике.':
+      'Бот сможет читать последние 15 сохранённых фактических проверок и ваши ограничения. Добавление еды в дневник нужно подтверждать в боте.';
+    $('tgIssue').hidden=linked||invite;
+    $('tgRevoke').hidden=!linked&&!invite;
+    $('tgRevoke').textContent=invite?'Отменить ссылку':'Отключить Telegram';
+    $('tgOpen').hidden=!linked&&!invite;
+    if(linked||invite)$('tgOpen').href=$('telegramNav').href+(invite?'?start='+value:'');
+  }catch{
+    if(epoch!==tgEpoch)return;
+    tgStatus.textContent='Привязка недоступна. Проверьте подключение и настройку Supabase. Можно открыть бот отдельно.';
+    $('tgOpen').href=$('telegramNav').href;
+    $('tgOpen').hidden=false;
+  }
+}
+$('telegramNav').onclick=e=>{
+  if(!$('telegramNav').hasAttribute('href'))return;
+  e.preventDefault();
+  tgDialog.showModal();
+  tgManage('status');
+};
+$('tgIssue').onclick=()=>tgManage('create');
+$('tgRevoke').onclick=()=>tgManage('unlink');
+$('tgClose').onclick=()=>tgDialog.close();
+
 const VERDICT = {
   avoid: { cls: 'bad', title: 'Не подходит под выбранные ограничения', text: 'В составе найдены ингредиенты, которые вы хотели исключить.' },
   caution: { cls: 'warn', title: 'Осторожно: возможны следы', text: 'Прямых совпадений нет, но производитель указывает возможные следы.' },
@@ -157,6 +213,7 @@ async function logout() {
   leave();
 }
 function leave() {
+  tgDialog.close(); resetTg();
   st.current = null; st.editingId = null; st.history = []; st.lastSig = '';
   $('resultcard').hidden = true;
   st.userId = null;

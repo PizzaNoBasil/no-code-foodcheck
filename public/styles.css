@@ -81,3 +81,18 @@ label.row.muted input{margin-top:3px;flex:none}
 .doc p,.doc ul{margin-top:10px}
 .doc li{margin:5px 0}
 .doc a{overflow-wrap:anywhere}
+
+/* Telegram */
+.telegram-nav{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;color:#c5d4cb;font-weight:600;text-decoration:none;line-height:1.35}
+.telegram-nav small{display:block;color:#d8e9ae;font-size:12px;font-weight:500}
+.telegram-nav[href]{color:#173a2d;background:var(--lime)}
+.telegram-nav[href]:hover{background:#e8f3cb}
+.telegram-nav:focus-visible{outline:3px solid white;outline-offset:2px}
+@media(min-width:661px){aside{overflow-y:auto}}
+@media(max-width:660px){
+  .nav{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto auto;grid-auto-flow:row}
+  .nav:has(#teamNav[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+  .nav button{grid-row:1}
+  .telegram-nav{grid-row:2;grid-column:1 / -1;justify-content:center;gap:8px;font-size:14px;padding:10px;background:#ffffff0d}
+  .telegram-nav small{display:inline;margin-left:6px}
+}
