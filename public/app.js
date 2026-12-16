@@ -1,4 +1,7 @@
 import * as api from './api.js';
+import { GOOGLE_CLIENT_ID } from './config.js';
+import { exportChecks, spreadsheetUrl } from './sheets.js';
+import { loadGoogle, getToken, forgetToken } from './google-auth.js';
 import { RULES, TEMPLATES, analyze } from './analyzer.js';
 import { validateCheckInput, ValidationError } from './validate.js';
 import { recognize, cancelOcr, editRatio, looksLikeText } from './ocr.js';
@@ -21,6 +24,8 @@ const KIND_NAMES = { wrong_match: 'Неверное совпадение', misse
 
 const st = {
   role: 'user',
+  userId: null,
+  exporting: false,
   selected: ['sugar', 'milk'],
   custom: [],
   saved: { selected: ['sugar', 'milk'], custom: [] }, // сохранённые в аккаунте настройки (для возврата после правки)
@@ -127,6 +132,7 @@ async function onAuthSubmit(ev) {
 
 async function enter(session) {
   $('userEmail').textContent = session.user.email;
+  st.userId = session.user.id;
   try { st.role = await api.profile.role(session.user.id); } catch (e) {
     st.role = 'user'; // безопасное значение по умолчанию, но не молча: иначе администратор не поймёт, почему пропала панель
     toast('Не удалось определить роль: ' + errText(e) + ' Обновите страницу.');
@@ -153,6 +159,11 @@ async function logout() {
 function leave() {
   st.current = null; st.editingId = null; st.history = []; st.lastSig = '';
   $('resultcard').hidden = true;
+  st.userId = null;
+  forgetToken(); // следующий пользователь этой вкладки не должен писать в чужую таблицу
+  $('sheetsStatus').hidden = true;
+  $('sheetsJournal').open = false;
+  $('sheetsLog').replaceChildren();
   show('auth');
   setAuthMode(false);
 }
@@ -627,6 +638,9 @@ async function loadHistory() {
   setErr($('historyError'), '');
   try { st.history = await api.checks.list(); } catch (e) { setErr($('historyError'), 'Не удалось загрузить историю: ' + errText(e)); return; }
   el.replaceChildren();
+  $('sheetsBox').hidden = !GOOGLE_CLIENT_ID;
+  $('sheetsExport').disabled = st.exporting || !st.history.length;
+  if (GOOGLE_CLIENT_ID) loadGoogle().catch(() => {}); // заранее, чтобы окно Google открылось прямо по клику
   if (!st.history.length) {
     const e = node('div', 'empty');
     e.append(node('h3', '', 'Пока нет сохранённых проверок'), node('p', '', 'Проверьте первый продукт и нажмите «Сохранить результат».'));
@@ -665,6 +679,90 @@ async function loadHistory() {
     act.append(open, edit, del);
     row.append(left, act);
     el.append(row);
+  }
+}
+
+/* ───────────── Выгрузка в Google Таблицы ───────────── */
+
+const sheetKey = (userId) => 'foodcheck.sheet.' + userId;
+function rememberSheet(userId, id) { try { localStorage.setItem(sheetKey(userId), id); } catch { /* хранилище запрещено — возьмём из журнала */ } }
+async function knownSheet(userId) {
+  try { const id = localStorage.getItem(sheetKey(userId)); if (id) return id; } catch { /* см. выше */ }
+  return api.exportLog.spreadsheetId(userId).catch(() => null); // другое устройство — ищем таблицу в журнале
+}
+
+function sheetsStatus(text, { url, fail } = {}) {
+  const box = $('sheetsStatus');
+  box.hidden = false;
+  box.classList.toggle('fail', Boolean(fail));
+  box.replaceChildren(document.createTextNode(text));
+  if (url) {
+    const a = node('a', '', 'Открыть таблицу ↗');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    box.append(' ', a);
+  }
+}
+
+async function onSheetsExport() {
+  if (st.exporting) return;
+  const userId = st.userId;
+  const started = performance.now();
+  const tokenPromise = getToken(GOOGLE_CLIENT_ID); // первым делом, пока это ещё «клик пользователя»
+  st.exporting = true;
+  $('sheetsExport').disabled = true;
+  sheetsStatus('1 из 3 · Ждём разрешение Google…');
+  let spreadsheetId = null;
+  const entry = { status: 'ok', total: 0, added: 0, updated: 0, unchanged: 0 };
+  try {
+    const token = await tokenPromise;
+    sheetsStatus('2 из 3 · Читаем и проверяем сохранённые проверки…');
+    const checks = await api.checks.list();
+    spreadsheetId = await knownSheet(userId);
+    sheetsStatus('3 из 3 · Записываем строки в таблицу…');
+    const run = () => exportChecks({ checks, token, spreadsheetId, onSpreadsheet: (id) => { spreadsheetId = id; rememberSheet(userId, id); } });
+    // Две вкладки не должны писать одновременно — иначе обе решат, что строки ещё нет.
+    const r = navigator.locks ? await navigator.locks.request('foodcheck-sheets', run) : await run();
+    spreadsheetId = r.spreadsheetId;
+    rememberSheet(userId, r.spreadsheetId);
+    Object.assign(entry, { total: r.total, added: r.added, updated: r.updated, unchanged: r.unchanged });
+    const done = r.added || r.updated ? `Готово: добавлено ${r.added}, обновлено ${r.updated}, без изменений ${r.unchanged}.` : `В таблице уже всё есть (${r.unchanged}) — дубли не добавлены.`;
+    sheetsStatus(done + (r.created ? ' Создана новая таблица.' : '') + (r.skipped ? ` Пропущено неполных записей: ${r.skipped}.` : ''), { url: r.url });
+  } catch (e) {
+    if (e.code === 'auth') forgetToken();
+    entry.status = 'error';
+    entry.error = errText(e).slice(0, 300);
+    sheetsStatus('Не выгружено. ' + errText(e), { fail: true });
+  } finally {
+    st.exporting = false;
+    $('sheetsExport').disabled = false;
+  }
+  if (st.userId !== userId) return; // пользователь успел выйти
+  entry.duration_ms = Math.min(599999, Math.round(performance.now() - started));
+  entry.spreadsheet_id = spreadsheetId;
+  try { await api.exportLog.add(entry); } catch (e) { toast('Запись в журнал не сохранилась: ' + errText(e)); }
+  if ($('sheetsJournal').open) loadExportLog();
+}
+
+async function loadExportLog() {
+  const el = $('sheetsLog');
+  let rows;
+  try { rows = await api.exportLog.list(st.userId); } catch (e) { el.replaceChildren(node('p', 'muted', 'Журнал недоступен: ' + errText(e))); return; }
+  el.replaceChildren();
+  if (!rows.length) el.append(node('p', 'muted', 'Выгрузок ещё не было.'));
+  for (const x of rows) {
+    const row = node('div', 'logrow');
+    row.append(
+      node('span', 'badge ' + (x.status === 'ok' ? 'good' : 'bad'), x.status === 'ok' ? 'Успех' : 'Ошибка'),
+      node('small', '', new Date(x.at).toLocaleString('ru-RU') + ' · ' + (x.status === 'ok'
+        ? `проверок ${x.total}: добавлено ${x.added}, обновлено ${x.updated}, без изменений ${x.unchanged}`
+        : x.error) + ' · ' + fmt((x.duration_ms || 0) / 1000, 1) + ' с'),
+    );
+    el.append(row);
+  }
+  if (rows[0]?.spreadsheet_id) {
+    const a = node('a', '', 'Открыть мою таблицу ↗');
+    a.href = spreadsheetUrl(rows[0].spreadsheet_id); a.target = '_blank'; a.rel = 'noopener noreferrer';
+    el.append(a);
   }
 }
 
@@ -875,6 +973,8 @@ function bind() {
   $('teamFilter').onchange = loadTeam;
   $('teamRefresh').onclick = loadTeam;
   $('export').onclick = exportEvents;
+  $('sheetsExport').onclick = onSheetsExport;
+  $('sheetsJournal').ontoggle = () => { if ($('sheetsJournal').open) loadExportLog(); };
   window.addEventListener('hashchange', () => { if (!$('shell').hidden) routeFromHash(); });
 }
 

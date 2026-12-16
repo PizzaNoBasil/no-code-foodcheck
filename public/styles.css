@@ -66,3 +66,18 @@ label.row.muted input{margin-top:3px;flex:none}
 .ocrstatus{background:#f1f5ee;border-radius:10px;padding:10px 12px;margin-top:10px}
 .ocrstatus.fail{background:#fcece6;color:#982e24}
 #ocrHint.low{color:var(--amber);font-weight:650;background:var(--amberbg);padding:8px 10px;border-radius:9px}
+/* ДЗ №3: выгрузка в Google Таблицы */
+.sheetsbox{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:8px;background:#f8fbf6}
+.sheetsbox b,.sheetsbox small{display:block}
+.sheetsbox>.row>div{flex:1;min-width:200px}
+.sheetsbox p{font-size:12px;margin-top:10px}
+.sheetsbox a{color:var(--green);font-weight:700}
+.sheetsbox .notice.fail{background:#fcece6;color:#982e24}
+.logrow{display:flex;gap:9px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.logrow small{overflow-wrap:anywhere;min-width:0}
+.footer a,.authcard a,.doc a{color:var(--green)}
+.doc{max-width:760px;margin:0 auto;padding:24px 16px}
+.doc h2{margin:24px 0 8px}
+.doc p,.doc ul{margin-top:10px}
+.doc li{margin:5px 0}
+.doc a{overflow-wrap:anywhere}

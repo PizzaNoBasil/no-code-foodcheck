@@ -140,6 +140,22 @@ create table if not exists public.feedback (
 create unique index if not exists feedback_unique_idx on public.feedback (check_id, user_id, kind, coalesce(term, ''));
 create index if not exists feedback_status_idx on public.feedback (status, created_at desc);
 
+-- Журнал выгрузок в Google Таблицы (ДЗ №3): успехи, ошибки, повторы. Составы и названия сюда не пишутся.
+create table if not exists public.export_log (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  at             timestamptz not null default clock_timestamp(),
+  status         text not null check (status in ('ok', 'error')),
+  total          int not null default 0 check (total between 0 and 1000),
+  added          int not null default 0 check (added between 0 and 1000),
+  updated        int not null default 0 check (updated between 0 and 1000),
+  unchanged      int not null default 0 check (unchanged between 0 and 1000),
+  duration_ms    numeric check (duration_ms >= 0 and duration_ms < 600000),
+  error          text check (char_length(error) <= 300),
+  spreadsheet_id text check (spreadsheet_id ~ '^[A-Za-z0-9_-]{10,100}$')
+);
+create index if not exists export_log_user_idx on public.export_log (user_id, at desc);
+
 -- ───────────────────────── Функции и триггеры ─────────────────────────
 
 create or replace function public.is_admin() returns boolean
@@ -242,6 +258,7 @@ alter table public.user_settings enable row level security;
 alter table public.checks        enable row level security;
 alter table public.events        enable row level security;
 alter table public.feedback      enable row level security;
+alter table public.export_log    enable row level security;
 
 drop policy if exists profiles_select on public.profiles;
 create policy profiles_select on public.profiles for select to authenticated using (id = auth.uid() or public.is_admin());
@@ -273,7 +290,16 @@ create policy feedback_insert on public.feedback for insert to authenticated
 create policy feedback_update on public.feedback for update to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy feedback_delete on public.feedback for delete to authenticated using (user_id = auth.uid() and status = 'new');
 
-revoke all on public.profiles, public.user_settings, public.checks, public.events, public.feedback from anon, authenticated;
+-- export_log: свои записи пишет и читает пользователь, администратор читает все; изменить или удалить нельзя.
+drop policy if exists export_log_select on public.export_log;
+drop policy if exists export_log_insert on public.export_log;
+create policy export_log_select on public.export_log for select to authenticated using (user_id = auth.uid() or public.is_admin());
+create policy export_log_insert on public.export_log for insert to authenticated with check (user_id = auth.uid());
+
+revoke all on public.profiles, public.user_settings, public.checks, public.events, public.feedback, public.export_log from anon, authenticated;
+grant select on public.export_log to authenticated;
+-- без id, user_id и at: их всегда ставит база
+grant insert (status, total, added, updated, unchanged, duration_ms, error, spreadsheet_id) on public.export_log to authenticated;
 grant select on public.profiles to authenticated;
 grant select, insert, update on public.user_settings to authenticated;
 grant select, insert, update, delete on public.checks to authenticated;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' data: https://*.supabase.co https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://accounts.google.com/gsi/client 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; img-src 'self' blob: data:; connect-src 'self' data: https://*.supabase.co https://cdn.jsdelivr.net https://sheets.googleapis.com https://accounts.google.com/gsi/; base-uri 'none'; form-action 'none'">
 <title>FoodCheck — проверка состава</title>
 <link rel="stylesheet" href="styles.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js" integrity="sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK" crossorigin="anonymous"></script>
@@ -36,6 +36,7 @@
       <div id="authInfo" class="notice" role="status" hidden></div>
       <button id="authSubmit" class="btn full" type="submit" style="margin-top:14px">Войти</button>
     </form>
+    <p class="muted" style="margin-top:14px"><a href="privacy.html">Политика конфиденциальности</a></p>
   </div>
 </div>
 
@@ -48,7 +49,7 @@
     <button data-page="analytics"><svg fill="none" stroke="currentColor"><use href="#chart"/></svg>Моя статистика</button>
     <button data-page="team" id="teamNav" hidden><svg fill="none" stroke="currentColor"><use href="#team"/></svg>Панель команды</button>
   </nav>
-  <div class="asidefoot"><b id="userEmail"></b><span id="userRole"></span><button id="logout" class="btn secondary" style="margin-top:12px;width:100%;min-height:36px;padding:7px">Выйти</button><div style="margin-top:12px">Версия 0.5</div></div>
+  <div class="asidefoot"><b id="userEmail"></b><span id="userRole"></span><button id="logout" class="btn secondary" style="margin-top:12px;width:100%;min-height:36px;padding:7px">Выйти</button><div style="margin-top:12px">Версия 0.6</div></div>
 </aside>
 <main class="main">
   <div class="top"><span class="eyebrow">Питание / проверка состава</span><span class="pill"><span class="dot"></span><span id="roleBadge">Пользователь</span></span></div>
@@ -130,7 +131,14 @@
   <!-- ИСТОРИЯ -->
   <section id="page-history" hidden>
     <div class="pagehead"><div class="eyebrow">Личный кабинет</div><h1>История проверок</h1><p class="muted">Результаты, сохранённые в вашем аккаунте.</p></div>
-    <div class="card"><div class="heading"><h2>Мои продукты</h2><button class="btn secondary" data-go="check" type="button">Новая проверка</button></div><div id="historyError" class="error" role="alert" hidden></div><div id="historyList"></div></div>
+    <div class="card"><div class="heading"><h2>Мои продукты</h2><button class="btn secondary" data-go="check" type="button">Новая проверка</button></div><div id="historyError" class="error" role="alert" hidden></div>
+      <div id="sheetsBox" class="sheetsbox" hidden>
+        <div class="row spread"><div><b>Google Таблицы</b><small>Все сохранённые проверки — в таблицу на вашем Google Диске. Повторная выгрузка не создаёт дублей.</small></div><button id="sheetsExport" class="btn" type="button">Выгрузить в Google Таблицы</button></div>
+        <div id="sheetsStatus" class="notice" role="status" aria-live="polite" hidden></div>
+        <details id="sheetsJournal"><summary>Журнал выгрузок</summary><div id="sheetsLog"></div></details>
+        <p class="muted">Названия и составы отправятся в Google под выбранным вами аккаунтом. Приложение видит только файлы, которые создало само.</p>
+      </div>
+      <div id="historyList"></div></div>
   </section>
 
   <!-- МОЯ СТАТИСТИКА -->
@@ -156,7 +164,7 @@
     <div class="card"><div class="heading"><h2>Журнал событий</h2><button class="btn secondary" id="export" type="button">Выгрузить JSON</button></div><div class="tablewrap"><table><thead><tr><th>Время</th><th>Событие</th><th>Пользователь</th><th>ID проверки</th><th>Тип данных</th></tr></thead><tbody id="eventRows"></tbody></table></div><p class="muted" style="margin-top:10px">Показаны последние 100 событий выбранного типа данных.</p></div>
   </section>
 
-  <footer class="footer">FoodCheck AI · информация о составе не заменяет проверку этикетки и консультацию специалиста.</footer>
+  <footer class="footer">FoodCheck AI · информация о составе не заменяет проверку этикетки и консультацию специалиста. <a href="privacy.html">Политика конфиденциальности</a></footer>
 </main>
 </div>
 
